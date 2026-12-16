@@ -3,6 +3,10 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="أسعار الجملة">
+<meta name="theme-color" content="#14213d">
 <title>أسعار الجملة — عالم الشيقل</title>
 <link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
 <style>
@@ -32,6 +36,19 @@ main{padding:12px;max-width:720px;margin:auto}
 .tag{display:inline-block;background:#eef2ff;color:var(--navy);border-radius:6px;padding:1px 6px;font-size:11px;margin-inline-start:4px}
 .note{background:#fff7e6;border:1px solid #fde3a7;color:#7a5200;border-radius:12px;padding:10px 12px;font-size:13px;margin-bottom:10px}
 .qimg{width:70px;height:70px;object-fit:cover;border-radius:10px;vertical-align:middle;margin-inline-end:8px}
+#scan{position:fixed;inset:0;background:#000;z-index:60;display:none;touch-action:none}
+#scan video{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+#scan .win{position:absolute;left:6%;right:6%;top:36%;height:20%;border-radius:16px;box-shadow:0 0 0 200vmax rgba(0,0,0,.55);border:3px solid rgba(255,255,255,.9);transition:border-color .15s}
+#scan .win.ok{border-color:#22c55e;box-shadow:0 0 0 200vmax rgba(34,197,94,.35)}
+#scan .ln{position:absolute;left:5%;right:5%;height:2px;background:#ef4444;box-shadow:0 0 10px #ef4444;animation:sl 1.4s ease-in-out infinite alternate}
+@keyframes sl{from{top:10%}to{top:88%}}
+#scan .top{position:absolute;top:0;left:0;right:0;padding:max(14px,env(safe-area-inset-top)) 16px 10px;color:#fff;text-align:center;font-size:16px;font-weight:700;text-shadow:0 1px 3px #000}
+#scan .top small{display:block;font-weight:400;font-size:13px;opacity:.85;margin-top:4px}
+#scan .bot{position:absolute;left:0;right:0;bottom:0;padding:14px 16px max(22px,env(safe-area-inset-bottom));display:flex;justify-content:center;gap:14px}
+#scan .bot button{font:inherit;font-size:15px;font-weight:700;border:0;border-radius:999px;padding:12px 18px;background:rgba(255,255,255,.92);color:#14213d;min-width:64px}
+#scan .bot button.x{background:#ef4444;color:#fff}
+#scan .bot button.on{background:#facc15}
+.again{display:block;width:100%;font:inherit;font-size:16px;font-weight:700;border:0;border-radius:12px;padding:12px;background:var(--navy);color:#fff;margin-bottom:10px}
 </style>
 </head>
 <body>
@@ -46,6 +63,10 @@ main{padding:12px;max-width:720px;margin:auto}
 <input id="fileB" type="file" accept="image/*" capture="environment" hidden>
 <input id="fileP" type="file" accept="image/*" capture="environment" hidden>
 </header>
+<div id="scan"><video id="sv" playsinline muted autoplay></video><div class="win" id="swin"><div class="ln"></div></div>
+<div class="top">وجّه الكاميرا على الباركود<small id="shint">خلّي الخطوط داخل المربع، على بُعد شبر تقريباً</small></div>
+<div class="bot"><button class="x" id="sx">إغلاق</button><button id="sz" hidden>1x</button><button id="st2" hidden>🔦</button><button id="sph">📷 صورة</button></div></div>
+<script src="lib/bd.js" defer></script>
 <main id="out"><div class="msg">اكتب اسم المنتج، أو صوّر الباركود، أو صوّر المنتج.</div></main>
 <div id="gate" style="display:none;position:fixed;inset:0;background:#fff;z-index:99;align-items:center;justify-content:center;flex-direction:column;gap:12px;font-family:inherit;direction:rtl">
 <div style="font-size:20px;font-weight:700">أسعار الجملة — عالم الشيقل</div>
@@ -117,7 +138,63 @@ async function decodeShot(file){
   msg(`<div class="msg">الباركود <b>${esc(code)}</b> مش مسجّل لأي منتج بالقائمة.<br>جرّب البحث بالاسم أو بالصورة.</div>`);
  }catch(e){msg('<div class="note">ما زبطت قراءة الصورة، جرّب مرة ثانية.</div>')}
 }
-$('#bScan').onclick=()=>{$('#fileB').value='';$('#fileB').click()};
+// ---- live video barcode scanner (fast on iPhone) ----
+const FMTS=['ean_13','ean_8','upc_a','upc_e','code_128','code_39','itf'];
+let det=null,detP=null,sStream=null,sOn=false,sBusy=false,sN=0,sZooms=[],sZi=0,sTorch=false;
+function getDet(){if(det)return Promise.resolve(det);if(detP)return detP;detP=(async()=>{
+ if('BarcodeDetector' in window){try{const sup=await BarcodeDetector.getSupportedFormats();if(sup.includes('ean_13')){det=new BarcodeDetector({formats:FMTS.filter(f=>sup.includes(f))});return det}}catch(e){}}
+ for(let i=0;i<50&&!window.BarcodeDetectionAPI;i++)await new Promise(r=>setTimeout(r,100));
+ const A=window.BarcodeDetectionAPI;if(!A)throw new Error('lib');
+ A.prepareZXingModule({overrides:{locateFile:(p,pre)=>p.endsWith('.wasm')?new URL('lib/zxing_reader.wasm',location.href).href:pre+p},fireImmediately:true});
+ det=new A.BarcodeDetector({formats:FMTS});return det})();detP.catch(()=>{detP=null});return detP}
+window.addEventListener('load',()=>setTimeout(()=>getDet().catch(()=>{}),1500));
+const scv=document.createElement('canvas'),scx=scv.getContext('2d',{willReadFrequently:true});
+function beep(){try{const a=beep.c||(beep.c=new (window.AudioContext||window.webkitAudioContext)());const o=a.createOscillator(),g=a.createGain();o.frequency.value=1800;g.gain.value=.15;o.connect(g);g.connect(a.destination);o.start();o.stop(a.currentTime+.09)}catch(e){}if(navigator.vibrate)navigator.vibrate(60)}
+async function openScan(){
+ $('#scan').style.display='block';$('#swin').classList.remove('ok');$('#shint').textContent='خلّي الخطوط داخل المربع، على بُعد شبر تقريباً';
+ try{beep.c=beep.c||new (window.AudioContext||window.webkitAudioContext)();beep.c.resume&&beep.c.resume()}catch(e){}
+ try{
+  sStream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080},frameRate:{ideal:30}}});
+ }catch(e){closeScan();return msg('<div class="note">ما قدرت أفتح الكاميرا. اسمح للمتصفح يستخدم الكاميرا (الإعدادات ← Safari ← الكاميرا ← سماح)، أو استعمل «صوّر الباركود» بالصورة.</div><button class="again" onclick="pickPhoto()">📷 صوّر الباركود بالصورة</button>')}
+ const v=$('#sv');v.srcObject=sStream;try{await v.play()}catch(e){}
+ const tr=sStream.getVideoTracks()[0];const caps=tr.getCapabilities?tr.getCapabilities():{};
+ try{if(caps.focusMode&&caps.focusMode.includes('continuous'))await tr.applyConstraints({advanced:[{focusMode:'continuous'}]})}catch(e){}
+ sZooms=[];if(caps.zoom){const mx=caps.zoom.max,mn=caps.zoom.min||1;sZooms=[1,1.5,2,3].filter(z=>z>=mn&&z<=mx);if(sZooms.length<2)sZooms=[]}
+ $('#sz').hidden=!sZooms.length;if(sZooms.length){sZi=sZooms.indexOf(1.5);if(sZi<0)sZi=0;setZoom()}
+ sTorch=false;$('#st2').hidden=!caps.torch;$('#st2').classList.remove('on');
+ sOn=true;sN=0;try{await getDet()}catch(e){closeScan();return msg('<div class="note">ما تحمّلت أداة قراءة الباركود. تأكد من الإنترنت وجرّب مرة ثانية.</div>')}
+ tick();
+}
+async function setZoom(){try{await sStream.getVideoTracks()[0].applyConstraints({advanced:[{zoom:sZooms[sZi]}]});$('#sz').textContent=sZooms[sZi]+'x'}catch(e){}}
+function closeScan(){sOn=false;if(sStream){sStream.getTracks().forEach(t=>t.stop());sStream=null}$('#sv').srcObject=null;$('#scan').style.display='none'}
+function roi(v){const ew=v.clientWidth,eh=v.clientHeight,vw=v.videoWidth,vh=v.videoHeight,k=Math.max(ew/vw,eh/vh),ox=(ew-vw*k)/2,oy=(eh-vh*k)/2;
+ const r=$('#swin').getBoundingClientRect(),b=v.getBoundingClientRect();const pad=r.height*.35;
+ let x=(r.left-b.left-ox)/k,y=(r.top-b.top-pad-oy)/k,w=r.width/k,h=(r.height+2*pad)/k;
+ x=Math.max(0,x);y=Math.max(0,y);w=Math.min(vw-x,w);h=Math.min(vh-y,h);return [x,y,w,h]}
+async function tick(){
+ if(!sOn)return;const v=$('#sv');
+ if(v.readyState>=2&&v.videoWidth&&!sBusy){sBusy=true;sN++;
+  try{let [x,y,w,h]=(sN%6===0)?[0,0,v.videoWidth,v.videoHeight]:roi(v);
+   const sc=Math.min(1,1280/w);scv.width=Math.round(w*sc);scv.height=Math.round(h*sc);scx.drawImage(v,x,y,w,h,0,0,scv.width,scv.height);
+   const res=await det.detect(scx.getImageData(0,0,scv.width,scv.height));
+   const hit=res.find(r=>r.rawValue&&/\S/.test(r.rawValue));if(hit&&sOn){sBusy=false;return gotCode(hit.rawValue.trim())}
+  }catch(e){}sBusy=false}
+ if(sOn)(v.requestVideoFrameCallback?v.requestVideoFrameCallback(()=>tick()):requestAnimationFrame(tick));
+}
+function gotCode(code){
+ beep();$('#swin').classList.add('ok');setTimeout(closeScan,120);
+ $('#q').value=code;const ex=P.filter(p=>p.codes.includes(String(code)));
+ const again='<button class="again" onclick="openScan()">▦ امسح باركود ثاني</button>';
+ if(ex.length){render(ex);$('#out').insertAdjacentHTML('afterbegin',again);return}
+ const part=code.length>=6?P.filter(p=>p.codes.some(c=>c.endsWith(code)||code.endsWith(c))):[];
+ if(part.length){render(part);$('#out').insertAdjacentHTML('afterbegin',again);return}
+ msg(again+`<div class="msg">الباركود <b>${esc(code)}</b> مش مسجّل لأي منتج بالقائمة.<br>جرّب البحث بالاسم أو بالصورة.</div>`)}
+function pickPhoto(){closeScan();$('#fileB').value='';$('#fileB').click()}
+$('#sx').onclick=closeScan;$('#sph').onclick=pickPhoto;
+$('#sz').onclick=()=>{sZi=(sZi+1)%sZooms.length;setZoom()};
+$('#st2').onclick=async()=>{sTorch=!sTorch;try{await sStream.getVideoTracks()[0].applyConstraints({advanced:[{torch:sTorch}]});$('#st2').classList.toggle('on',sTorch)}catch(e){sTorch=false}};
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&sOn)closeScan()});
+$('#bScan').onclick=()=>{if(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia)openScan();else pickPhoto()};
 $('#fileB').onchange=e=>{const f=e.target.files[0];if(f)decodeShot(f)};
 
 // ---- photo search ----
