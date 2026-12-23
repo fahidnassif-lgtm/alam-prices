@@ -231,6 +231,14 @@ $('#fileB').onchange=e=>{const f=e.target.files[0];if(f)decodeShot(f)};
 
 // ---- photo search ----
 const NODE='module_apply_default/MobilenetV2/Logits/AvgPool';
+let VW=null,vn=0;const vq=new Map();
+function vision(px){return new Promise((ok,no)=>{
+ if(!VW){VW=new Worker('lib/vision.js');VW.onmessage=({data:m})=>{const h=vq.get(m.n);if(!h)return;vq.delete(m.n);m.err?h.no(new Error(m.err)):h.ok(m.ids)};
+  VW.onerror=e=>{for(const h of vq.values())h.no(e);vq.clear();VW.terminate();VW=null}}
+ const n=++vn;vq.set(n,{ok,no});VW.postMessage({n,px})})}
+// Get the photo search ready in the background so the first photo is answered at once.
+window.addEventListener('load',()=>setTimeout(()=>vision().catch(()=>{}),2500));
+// Older, slower way: only if the worker cannot run on this phone.
 async function prep(){
  if(!window.tf)await loadScript('https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js');
  if(!model){const [mj,wj]=await Promise.all([fetch('model/model.json').then(r=>r.json()),fetch('model/weights.json').then(r=>r.json())]);
@@ -238,17 +246,19 @@ async function prep(){
  model=await tf.loadGraphModel(tf.io.fromMemory({modelTopology:mj.modelTopology,weightSpecs:mj.weightsManifest[0].weights,weightData:u.buffer,format:mj.format,generatedBy:mj.generatedBy,convertedBy:mj.convertedBy,signature:mj.signature,userDefinedMetadata:mj.userDefinedMetadata}))}
  if(!EMB){const e=await (await fetch('emb.json')).json();const b=atob(e.b64);const a=new Int8Array(b.length);for(let i=0;i<b.length;i++)a[i]=(b.charCodeAt(i)<<24)>>24;EMB={ids:e.ids,v:a}}
 }
+const loadPic=u=>new Promise((ok,no)=>{const i=new Image();i.onload=()=>ok(i);i.onerror=no;i.src=u});
+async function oldSearch(c){await prep();const x=tf.tidy(()=>tf.browser.fromPixels(c).toFloat().div(255).expandDims(0));const e=model.execute(x,NODE);const q=await e.data();x.dispose();e.dispose();
+ const sc=[];for(let i=0;i<EMB.ids.length;i++){let a=0;const o=i*1280;for(let j=0;j<1280;j++)a+=q[j]*EMB.v[o+j];sc.push([EMB.ids[i],a])}
+ return sc.sort((a,b)=>b[1]-a[1]).slice(0,40).map(x=>x[0])}
 async function photoSearch(file){
  const url=URL.createObjectURL(file);
  msg(`<div class="msg"><img class="qimg" src="${url}">جاري البحث عن المنتج…</div>`);
- try{await prep();const bmp=await createImageBitmap(file);
-  const c=document.createElement('canvas');c.width=c.height=224;const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,224,224);
-  const s=Math.min(bmp.width,bmp.height)*0.9;g.drawImage(bmp,(bmp.width-s)/2,(bmp.height-s)/2,s,s,0,0,224,224);
-  const x=tf.tidy(()=>tf.browser.fromPixels(c).toFloat().div(255).expandDims(0));const e=model.execute(x,NODE);const q=await e.data();x.dispose();e.dispose();
-  const byId=new Map(P.map(p=>[p.id,p]));const sc=[];
-  for(let i=0;i<EMB.ids.length;i++){let a=0;const o=i*1280;for(let j=0;j<1280;j++)a+=q[j]*EMB.v[o+j];sc.push([EMB.ids[i],a])}
-  sc.sort((a,b)=>b[1]-a[1]);const top=sc.filter(([id])=>byId.has(id)).slice(0,8).map(([id])=>byId.get(id));
-  render(top,`<div class="note"><img class="qimg" src="${url}">هذول أقرب المنتجات لصورتك، الأقرب أول. إذا ما طلع، صوّر المنتج لحاله وقرّب عليه.</div>`);
+ try{const bmp=await loadPic(url);
+  const c=document.createElement('canvas');c.width=c.height=224;const g=c.getContext('2d',{willReadFrequently:true});g.fillStyle='#fff';g.fillRect(0,0,224,224);
+  const W=bmp.naturalWidth,H=bmp.naturalHeight,s=Math.min(W,H)*0.9;g.imageSmoothingQuality='high';g.drawImage(bmp,(W-s)/2,(H-s)/2,s,s,0,0,224,224);
+  let ids;try{ids=await vision(g.getImageData(0,0,224,224).data)}catch(e){console.warn(e);ids=await oldSearch(c)}
+  const byId=new Map(P.map(p=>[p.id,p]));const top=ids.filter(id=>byId.has(id)).slice(0,8).map(id=>byId.get(id));
+ render(top,`<div class="note"><img class="qimg" src="${url}">هذول أقرب المنتجات لصورتك، الأقرب أول. إذا ما طلع، صوّر المنتج لحاله وقرّب عليه.</div>`);
  }catch(err){console.error(err);msg('<div class="note">ما زبط البحث بالصورة. حدّث الصفحة وجرّب مرة ثانية.</div>')}
 }
 $('#bPhoto').onclick=()=>{$('#fileP').value='';$('#fileP').click()};
