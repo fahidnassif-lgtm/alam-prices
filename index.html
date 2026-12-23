@@ -8,7 +8,9 @@
 <meta name="apple-mobile-web-app-title" content="أسعار الجملة">
 <meta name="theme-color" content="#14213d">
 <title>أسعار الجملة — عالم الشيقل</title>
-<link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet">
+<script>window.__enc=fetch('data.enc.json',{cache:'no-cache'}).then(r=>{if(!r.ok)throw 0;return r.json()});window.__enc.catch(()=>{})</script>
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Tajawal:wght@400;500;700;800&display=swap" rel="stylesheet" media="print" onload="this.media='all'">
 <style>
 :root{--navy:#14213d;--acc:#0a7d4f;--bg:#f4f5f7;--card:#fff;--mut:#6b7280;--line:#e5e7eb}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
@@ -75,7 +77,7 @@ main{padding:12px;max-width:720px;margin:auto}
 <div id="gerr" style="color:#c00;min-height:20px"></div></div>
 <script>
 const $=s=>document.querySelector(s);
-let P=[],TH={},EMB=null,model=null;
+let P=[],TH=null,EMB=null,model=null;
 const norm=s=>(s||'').toString().toLowerCase().replace(/[ً-ْـ]/g,'').replace(/[أإآٱ]/g,'ا').replace(/ة/g,'ه').replace(/ى/g,'ي').replace(/ؤ/g,'و').replace(/ئ/g,'ي').replace(/[٠-٩]/g,d=>'٠١٢٣٤٥٦٧٨٩'.indexOf(d)).replace(/\s+/g,' ').trim();
 const money=v=>(v===null||v===undefined||v===''||isNaN(+v))?'—':(Math.round(+v*100)/100)+' ₪';
 const esc=s=>(s||'').toString().replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
@@ -85,29 +87,40 @@ function loadScript(src){return new Promise((ok,no)=>{const s=document.createEle
 async function decryptWith(pw,e){const d=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));const base=await crypto.subtle.importKey('raw',new TextEncoder().encode(pw),'PBKDF2',false,['deriveKey']);
  const key=await crypto.subtle.deriveKey({name:'PBKDF2',salt:d(e.s),iterations:200000,hash:'SHA-256'},base,{name:'AES-GCM',length:256},false,['decrypt']);
  return JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt({name:'AES-GCM',iv:d(e.i)},key,d(e.c))))}
+const LS={get(k){try{return localStorage.getItem(k)}catch(e){return null}},set(k,v){try{localStorage.setItem(k,v)}catch(e){}},del(k){try{localStorage.removeItem(k)}catch(e){}}};
 let ENC=null;
-async function getData(){
- if(!ENC)ENC=await (await fetch('data.enc.json',{cache:'no-cache'})).json();
- let pw=null;try{pw=localStorage.getItem('alam_pw')}catch(e){}
- if(pw){try{return await decryptWith(pw,ENC)}catch(e){try{localStorage.removeItem('alam_pw')}catch(_){}}}
- $('#gate').style.display='flex';$('#st').textContent='اكتب كلمة السر';return null}
+function gate(){P=[];msg('');$('#gate').style.display='flex';$('#st').textContent='اكتب كلمة السر'}
+async function getEnc(){if(!ENC)ENC=await window.__enc.catch(async()=>{const r=await fetch('data.enc.json',{cache:'no-cache'});if(!r.ok)throw new Error('net');return r.json()});return ENC}
+function save(j,iv){LS.set('alam_data',JSON.stringify({iv,j}))}
 async function unlock(){const pw=$('#gpw').value.trim();if(!pw)return;$('#gerr').textContent='لحظة...';
- try{await decryptWith(pw,ENC);try{localStorage.setItem('alam_pw',pw)}catch(e){}$('#gate').style.display='none';$('#gerr').textContent='';load()}
- catch(e){$('#gerr').textContent='كلمة السر غلط'}}
-async function load(){
- try{const j=await getData();if(!j)return;
-  P=j.p.map(([id,name,cat,barcode,w,r,unit,stock,vs,per])=>{const vv=vs.map(([label,bc,vw,vr])=>({label,barcode:bc,w:vw,r:vr}));
-   const codes=[barcode,...vv.map(v=>v.barcode)].filter(Boolean).map(String);
-   return {id,name,cat,barcode,w,r,unit,per,stock,vs:vv,codes,key:norm(name+' '+cat+' '+vv.map(v=>v.label).join(' '))}});
-  const d=new Date(j.t);$('#st').textContent=P.length+' منتج — آخر تحديث '+d.toLocaleDateString('ar',{weekday:'long',day:'numeric',month:'numeric'})+' '+d.toLocaleTimeString('ar',{hour:'2-digit',minute:'2-digit'});
-  if($('#q').value)search();
- }catch(e){$('#st').textContent='ما قدرت أفتح قائمة المنتجات، حدّث الصفحة'}
- try{TH=await (await fetch('thumbs.json')).json();if($('#out .card'))redraw()}catch(e){}
+ let e;try{e=await getEnc()}catch(_){$('#gerr').textContent='ما في إنترنت، جرّب مرة ثانية';return}
+ try{const j=await decryptWith(pw,e);LS.set('alam_pw',pw);save(j,e.i);$('#gate').style.display='none';$('#gerr').textContent='';msg('<div class="msg">اكتب اسم المنتج، أو صوّر الباركود، أو صوّر المنتج.</div>');show(j)}
+ catch(_){$('#gerr').textContent='كلمة السر غلط'}}
+function show(j,extra){
+ P=j.p.map(([id,name,cat,barcode,w,r,unit,stock,vs,per])=>{const vv=vs.map(([label,bc,vw,vr])=>({label,barcode:bc,w:vw,r:vr}));
+  const codes=[barcode,...vv.map(v=>v.barcode)].filter(Boolean).map(String);
+  return {id,name,cat,barcode,w,r,unit,per,stock,vs:vv,codes,key:norm(name+' '+cat+' '+vv.map(v=>v.label).join(' '))}});
+ const d=new Date(j.t);$('#st').textContent=P.length+' منتج — آخر تحديث '+d.toLocaleDateString('ar',{weekday:'long',day:'numeric',month:'numeric'})+' '+d.toLocaleTimeString('ar',{hour:'2-digit',minute:'2-digit'})+(extra||'');
 }
+// Show the saved list at once, then check for newer prices and swap them in.
+async function load(){
+ const pw=LS.get('alam_pw');if(!pw){LS.del('alam_data');return gate()}
+ let c=null;try{c=JSON.parse(LS.get('alam_data'));if(c)show(c.j,' · بتأكد من الأسعار…')}catch(e){c=null}
+ if(c&&$('#q').value)search();
+ let e;try{e=await getEnc()}catch(_){if(c)show(c.j,' · بدون إنترنت');else $('#st').textContent='ما قدرت أفتح قائمة المنتجات، حدّث الصفحة';return}
+ if(c&&c.iv===e.i)return show(c.j);
+ let j;try{j=await decryptWith(pw,e)}catch(_){LS.del('alam_pw');LS.del('alam_data');return gate()}
+ save(j,e.i);show(j);
+ if(last){const m=new Map(P.map(p=>[p.id,p]));last[0]=last[0].map(p=>m.get(p.id)).filter(Boolean);redraw()}else if($('#q').value&&!sOn)search();
+}
+// A photo with no file of its own is taken from the old all-in-one file.
+async function noImg(el){const id=el.dataset.i;el.onerror=null;
+ try{TH=TH||fetch('thumbs.json').then(r=>r.json());const u=(await TH)[id];if(u){el.src=u;return}}catch(e){TH=null}
+ el.outerHTML='<div class="ph"></div>'}
 let last=null;
 function card(p){
  const vars=p.vs.length?'<div class="vars">'+p.vs.map(v=>`<div class="vr"><span>${esc(v.label||'خيار')}${v.barcode?` <span class="tag">${esc(v.barcode)}</span>`:''}</span><span>جملة <b>${money(v.w)}</b> · مفرق ${money(v.r)}</span></div>`).join('')+'</div>':'';
- const im=TH[p.id]?`<img src="${TH[p.id]}" alt="">`:'<div class="ph"></div>';
+ const im=`<img src="t/${p.id}.webp" data-i="${p.id}" alt="" width="84" height="84" loading="lazy" decoding="async" onerror="noImg(this)">`;
  return `<div class="card">${im}<div class="info"><div class="nm">${esc(p.name)}</div>
  <div class="meta">${esc(p.cat)}${p.barcode?' · باركود '+esc(p.barcode):''}${p.stock!=null?' · المخزون '+p.stock:''}</div>
  <div class="wp"><b>${money(p.w)}</b><span>جملة${p.unit?' / '+esc(p.unit)+(p.per>1?' ('+p.per+' قطعة)':''):''}</span><span>· مفرق ${money(p.r)}</span></div>${vars}</div></div>`}
@@ -222,6 +235,7 @@ async function photoSearch(file){
 $('#bPhoto').onclick=()=>{$('#fileP').value='';$('#fileP').click()};
 $('#fileP').onchange=e=>{const f=e.target.files[0];if(f)photoSearch(f)};
 load();
+if('serviceWorker' in navigator)window.addEventListener('load',()=>navigator.serviceWorker.register('sw.js').catch(()=>{}));
 </script>
 </body>
 </html>
