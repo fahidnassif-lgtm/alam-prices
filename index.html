@@ -50,6 +50,12 @@ main{padding:12px;max-width:720px;margin:auto}
 #scan .bot button{font:inherit;font-size:15px;font-weight:700;border:0;border-radius:999px;padding:12px 18px;background:rgba(255,255,255,.92);color:#14213d;min-width:64px}
 #scan .bot button.x{background:#ef4444;color:#fff}
 #scan .bot button.on{background:#facc15}
+.card img{cursor:zoom-in}
+#zoom{position:fixed;inset:0;z-index:70;background:rgba(0,0,0,.92);display:none;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:64px 12px max(20px,env(safe-area-inset-bottom))}
+#zoom.on{display:flex}
+#zoom img{width:min(100%,900px);flex:0 1 auto;min-height:0;max-height:78vh;object-fit:contain;border-radius:14px;background:#fff}
+#zoom div{color:#fff;font-size:17px;font-weight:700;text-align:center}
+#zoom button{position:absolute;top:max(12px,env(safe-area-inset-top));left:12px;width:46px;height:46px;border:0;border-radius:50%;background:rgba(255,255,255,.92);color:#14213d;font-size:24px;line-height:1}
 .again{display:block;width:100%;font:inherit;font-size:16px;font-weight:700;border:0;border-radius:12px;padding:12px;background:var(--navy);color:#fff;margin-bottom:10px}
 </style>
 </head>
@@ -70,6 +76,7 @@ main{padding:12px;max-width:720px;margin:auto}
 <div class="bot"><button class="x" id="sx">إغلاق</button><button id="sz" hidden>1x</button><button id="st2" hidden>🔦</button><button id="sph">📷 صورة</button></div></div>
 <script src="lib/bd.js" defer></script>
 <main id="out"><div class="msg">اكتب اسم المنتج، أو صوّر الباركود، أو صوّر المنتج.</div></main>
+<div id="zoom" role="dialog" aria-modal="true" aria-label="صورة المنتج"><button aria-label="إغلاق">✕</button><img alt=""><div></div></div>
 <div id="gate" style="display:none;position:fixed;inset:0;background:#fff;z-index:99;align-items:center;justify-content:center;flex-direction:column;gap:12px;font-family:inherit;direction:rtl">
 <div style="font-size:20px;font-weight:700">أسعار الجملة — عالم الشيقل</div>
 <input id="gpw" type="password" inputmode="numeric" placeholder="كلمة السر" style="font-size:18px;padding:10px 14px;border:1px solid #ccc;border-radius:10px;width:220px;text-align:center" onkeydown="if(event.key==='Enter')unlock()">
@@ -124,6 +131,18 @@ function card(p){
  return `<div class="card">${im}<div class="info"><div class="nm">${esc(p.name)}</div>
  <div class="meta">${esc(p.cat)}${p.barcode?' · باركود '+esc(p.barcode):''}${p.stock!=null?' · المخزون '+p.stock:''}</div>
  <div class="wp"><b>${money(p.w)}</b><span>جملة${p.unit?' / '+esc(p.unit)+(p.per>1?' ('+p.per+' قطعة)':''):''}</span><span>· مفرق ${money(p.r)}</span></div>${vars}</div></div>`}
+// ---- tap a photo to enlarge it ----
+let BIG=null;const getBig=()=>BIG||(BIG=fetch('big.json').then(r=>r.json()).catch(()=>{BIG=null;return null}));
+window.addEventListener('load',()=>setTimeout(getBig,800));
+let zId=null;
+async function openZoom(el){const id=el.dataset.i,z=$('#zoom'),im=z.querySelector('img');zId=id;
+ im.src=el.currentSrc||el.src;z.querySelector('div').textContent=(P.find(p=>p.id==id)||{}).name||'';z.classList.add('on');document.body.style.overflow='hidden';history.pushState({zoom:1},'');
+ const b=await getBig();if(!b||!b.p[id])return;const n=new Image();n.onload=()=>{if(zId===id)im.src=n.src};n.src=/^http/.test(b.p[id])?b.p[id]:b.b+b.p[id]}
+function hideZoom(){zId=null;$('#zoom').classList.remove('on');document.body.style.overflow=''}
+window.addEventListener('popstate',hideZoom);
+$('#zoom').onclick=()=>{if(zId!==null)history.back()};
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&zId!==null)history.back()});
+$('#out').addEventListener('click',e=>{const i=e.target.closest('.card img');if(i&&i.naturalWidth)openZoom(i)});
 function render(list,head){last=[list,head];redraw()}
 function redraw(){if(!last)return;const [list,head]=last;$('#out').innerHTML=(head||'')+(list.length?list.map(card).join(''):'<div class="msg">ما لقيت منتج بهالبحث.</div>')}
 function msg(h){last=null;$('#out').innerHTML=h}
