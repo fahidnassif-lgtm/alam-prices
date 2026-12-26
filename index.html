@@ -148,7 +148,7 @@ function setBc(p,c){if(p.added)p.codes=[];p.barcode=c||'';p.codes=c?[c]:[];p.add
 function applyBc(){for(const p of P){const c=(BC.m[p.id]||{}).c;if(c?(!p.codes.length||p.added):p.added)setBc(p,c)}}
 async function syncBc(){try{const j=await bcAsk({op:'list',etag:BC.etag});if(j.same)return;const m={};for(const k in j.doc)if(/^\d+$/.test(k))m[k]=j.doc[k];BC={etag:j.etag,m};LS.set('alam_bc',JSON.stringify(BC));applyBc();if(last&&!bcBusy())redraw()}catch(e){}}
 const bcBusy=()=>bcFor!==null||[...document.querySelectorAll('.bc input')].some(i=>i.value||i===document.activeElement);
-const bcForm=(p,v)=>`<div class="bc"><form data-bc="${p.id}"><input inputmode="numeric" autocomplete="off" enterkeyhint="done" placeholder="ما إله باركود — أضفه هون" aria-label="باركود ${esc(p.name)}" value="${esc(v||'')}"><button type="button" class="sc" aria-label="امسح الباركود بالكاميرا"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round"><path d="M3 7V4h3M21 7V4h-3M3 17v3h3M21 17v3h-3M7 8v8M10 8v8M13 8v8M17 8v8"/></svg></button><button>حفظ</button></form><div class="bcm"></div></div>`;
+const bcForm=(p,v)=>`<div class="bc"><form data-bc="${p.id}"><input inputmode="numeric" autocomplete="off" enterkeyhint="done" placeholder="أضف الباركود" aria-label="باركود ${esc(p.name)}" value="${esc(v||'')}"><button type="button" class="sc" aria-label="امسح الباركود بالكاميرا"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round"><path d="M3 7V4h3M21 7V4h-3M3 17v3h3M21 17v3h-3M7 8v8M10 8v8M13 8v8M17 8v8"/></svg></button><button>حفظ</button></form><div class="bcm"></div></div>`;
 const bcCard=id=>document.querySelector(`.card[data-id="${id}"]`);
 function bcMsg(id,t,g){const m=bcCard(id)&&bcCard(id).querySelector('.bcm');if(m){m.textContent=t;m.classList.toggle('g',!!g)}}
 function bcFill(id,code){const c=bcCard(id);if(!c)return;c.querySelector('.bc input').value=code;c.scrollIntoView({block:'center'});bcMsg(id,'انقرأ الباركود، اكبس «حفظ»',1)}
@@ -280,7 +280,22 @@ function vision(px){return new Promise((ok,no)=>{
   VW.onerror=e=>{for(const h of vq.values())h.no(e);vq.clear();VW.terminate();VW=null}}
  const n=++vn;vq.set(n,{ok,no});VW.postMessage({n,px})})}
 // Get the photo search ready in the background so the first photo is answered at once.
-window.addEventListener('load',()=>setTimeout(()=>vision().catch(()=>{}),2500));
+// ---- smart photo search (DINOv2): knows the product from other angles, colours and messy backgrounds ----
+let SW2=null,sReady=false,sCached=false,s2n=0;const s2q=new Map();
+function smart(px){return new Promise((ok,no)=>{
+ if(+(LS.get('alam_smart')||0)>=2)return no(new Error('off')); // this phone could not run it twice
+ if(!SW2){SW2=new Worker('smart/worker.js',{type:'module'});
+  SW2.onmessage=({data:m})=>{if(m.st==='start')return LS.set('alam_smart',1+ +(LS.get('alam_smart')||0));if(m.st==='ready'){sReady=true;return LS.del('alam_smart')}
+   const h=s2q.get(m.n);if(!h)return;s2q.delete(m.n);m.err?h.no(new Error(m.err)):h.ok(m.ids)};
+  SW2.onerror=e=>{for(const h of s2q.values())h.no(e);s2q.clear();SW2.terminate();SW2=null;sReady=false}}
+ const n=++s2n;s2q.set(n,{ok,no});SW2.postMessage({n,px})})}
+async function findPhoto(px){
+ if(sReady||sCached)try{return await Promise.race([smart(px),new Promise((_,no)=>setTimeout(()=>no(new Error('slow')),sReady?12000:7000))])}catch(e){console.warn(e)}
+ return vision(px)}
+window.addEventListener('load',()=>setTimeout(async()=>{
+ try{sCached=!!(window.caches&&await caches.match(new URL('smart/v1/model.onnx',location.href).href))}catch(e){}
+ if(!sCached)await vision().catch(()=>{});
+ smart().catch(()=>vision().catch(()=>{}))},2500));
 // Older, slower way: only if the worker cannot run on this phone.
 async function prep(){
  if(!window.tf)await loadScript('https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js');
@@ -297,9 +312,9 @@ async function photoSearch(file){
  const url=URL.createObjectURL(file);
  msg(`<div class="msg"><img class="qimg" src="${url}">جاري البحث عن المنتج…</div>`);
  try{const bmp=await loadPic(url);
-  const c=document.createElement('canvas');c.width=c.height=224;const g=c.getContext('2d',{willReadFrequently:true});g.fillStyle='#fff';g.fillRect(0,0,224,224);
-  const W=bmp.naturalWidth,H=bmp.naturalHeight,s=Math.min(W,H)*0.9;g.imageSmoothingQuality='high';g.drawImage(bmp,(W-s)/2,(H-s)/2,s,s,0,0,224,224);
-  let ids;try{ids=await vision(g.getImageData(0,0,224,224).data)}catch(e){console.warn(e);ids=await oldSearch(c)}
+  const c=document.createElement('canvas');c.width=c.height=224;const g=c.getContext('2d',{willReadFrequently:true});g.imageSmoothingQuality='high';
+  const W=bmp.naturalWidth,H=bmp.naturalHeight,cut=k=>{const s=Math.min(W,H)*k;g.fillStyle='#fff';g.fillRect(0,0,224,224);g.drawImage(bmp,(W-s)/2,(H-s)/2,s,s,0,0,224,224);return g.getImageData(0,0,224,224).data};
+  const px=[cut(.65),cut(.9)];let ids;try{ids=await findPhoto(px)}catch(e){console.warn(e);ids=await oldSearch(c)}
   const byId=new Map(P.map(p=>[p.id,p]));const top=ids.filter(id=>byId.has(id)).slice(0,8).map(id=>byId.get(id));
  render(top,`<div class="note"><img class="qimg" src="${url}">هذول أقرب المنتجات لصورتك، الأقرب أول. إذا ما طلع، صوّر المنتج لحاله وقرّب عليه.</div>`);
  }catch(err){console.error(err);msg('<div class="note">ما زبط البحث بالصورة. حدّث الصفحة وجرّب مرة ثانية.</div>')}

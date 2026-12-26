@@ -10,14 +10,16 @@ print('images',len(T),'written',n)
 
 # big.json: where each product's full-size photo is on the store server (public products only; others open their small photo).
 import subprocess
-API='https://alam-elshekelbackend-production.up.railway.app';L={};pg=1
+API='https://alam-elshekelbackend-production.up.railway.app';L={};G={};pg=1
 try:
     while True:
         j=json.loads(subprocess.run(['curl','-sf','-m','120','-H','x-client-version: 2',f'{API}/api/products?limit=100&page={pg}'],capture_output=True,check=True).stdout)
         for p in j['data']:
             u=p.get('primaryImage') or p.get('thumbnailImage')
             if u and not u.startswith('data:'): L[p['id']]=u
+            G[p['id']]=[x for x in [u,*(i['url'] for i in p.get('images') or []),*(v.get('imageUrl') for v in p.get('variants') or [])] if x and not x.startswith('data:')]
         if pg>=j['meta']['totalPages'] or not j['data']: break
         pg+=1
     json.dump({'b':API,'p':L},open('big.json','w'),separators=(',',':'),ensure_ascii=False);print('big photos',len(L))
-except Exception as e: print('big.json NOT updated:',e)
+    import embed;embed.build(API,G,list(T))
+except Exception as e: print('big.json or emb2.json NOT updated:',e)
