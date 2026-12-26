@@ -56,6 +56,15 @@ main{padding:12px;max-width:720px;margin:auto}
 #zoom img{width:min(100%,900px);flex:0 1 auto;min-height:0;max-height:78vh;object-fit:contain;border-radius:14px;background:#fff}
 #zoom div{color:#fff;font-size:17px;font-weight:700;text-align:center}
 #zoom button{position:absolute;top:max(12px,env(safe-area-inset-top));left:12px;width:46px;height:46px;border:0;border-radius:50%;background:rgba(255,255,255,.92);color:#14213d;font-size:24px;line-height:1}
+.bc{margin-top:8px;border-top:1px dashed var(--line);padding-top:8px}
+.bc form{display:flex;gap:6px}
+.bc input{flex:1;min-width:0;font:inherit;font-size:16px;padding:8px 10px;border:1px solid var(--line);border-radius:10px;background:#fafafa;outline-color:var(--acc)}
+.bc button{flex:none;font:inherit;font-size:14px;font-weight:700;border:0;border-radius:10px;padding:0 12px;min-height:42px;background:var(--acc);color:#fff}
+.bc button.sc{width:44px;padding:0;background:#eef2ff;display:grid;place-items:center}
+.bc button.sc svg{width:22px;height:22px;stroke:var(--navy)}
+.bc button:disabled{opacity:.6}
+.bcm{font-size:13px;color:#b42318;margin-top:5px}.bcm:empty{display:none}.bcm.g{color:var(--acc)}
+.lk{font:inherit;font-size:12px;border:0;background:none;color:#0a58ca;text-decoration:underline;padding:4px}
 .again{display:block;width:100%;font:inherit;font-size:16px;font-weight:700;border:0;border-radius:12px;padding:12px;background:var(--navy);color:#fff;margin-bottom:10px}
 </style>
 </head>
@@ -107,6 +116,7 @@ function show(j,extra){
  P=j.p.map(([id,name,cat,barcode,w,r,unit,stock,vs,per])=>{const vv=vs.map(([label,bc,vw,vr])=>({label,barcode:bc,w:vw,r:vr}));
   const codes=[barcode,...vv.map(v=>v.barcode)].filter(Boolean).map(String);
   return {id,name,cat,barcode,w,r,unit,per,stock,vs:vv,codes,key:norm(name+' '+cat+' '+vv.map(v=>v.label).join(' '))}});
+ applyBc();
  const d=new Date(j.t);$('#st').textContent=P.length+' منتج — آخر تحديث '+d.toLocaleDateString('ar',{weekday:'long',day:'numeric',month:'numeric'})+' '+d.toLocaleTimeString('ar',{hour:'2-digit',minute:'2-digit'})+(extra||'');
 }
 // Show the saved list at once, then check for newer prices and swap them in.
@@ -118,22 +128,53 @@ async function load(){
  if(c&&c.iv===e.i)return show(c.j);
  let j;try{j=await decryptWith(pw,e)}catch(_){LS.del('alam_pw');LS.del('alam_data');return gate()}
  save(j,e.i);show(j);
- if(last){const m=new Map(P.map(p=>[p.id,p]));last[0]=last[0].map(p=>m.get(p.id)).filter(Boolean);redraw()}else if($('#q').value&&!sOn)search();
+ if(last){const m=new Map(P.map(p=>[p.id,p]));last[0]=last[0].map(p=>m.get(p.id)).filter(Boolean);if(!bcBusy())redraw()}else if($('#q').value&&!sOn)search();
 }
 // A photo with no file of its own is taken from the old all-in-one file.
 async function noImg(el){const id=el.dataset.i;el.onerror=null;
  try{TH=TH||fetch('thumbs.json').then(r=>r.json());const u=(await TH)[id];if(u){el.src=u;return}}catch(e){TH=null}
  el.outerHTML='<div class="ph"></div>'}
+// ---- add a missing barcode ----
+// Kept with the product-entry page's data (alam-entry), reached through its hidden helper page.
+const BCH='https://alam-entry.fahidnassif.workers.dev';
+let bcFor=null,bcF=null,bcn=0;const bcq=new Map();
+function bcFrame(){return bcF||(bcF=new Promise((ok,no)=>{const f=document.createElement('iframe');f.hidden=true;f.src=BCH+'/bc.html';
+ const t=setTimeout(()=>{f.remove();bcF=null;no(new Error('net'))},20000);
+ window.addEventListener('message',function h(e){if(e.origin!==BCH||e.source!==f.contentWindow)return;if(e.data.ready){clearTimeout(t);return ok(f)}const w=bcq.get(e.data.n);if(w){bcq.delete(e.data.n);e.data.err?w.no(new Error(e.data.err)):w.ok(e.data)}});
+ document.body.appendChild(f)}))}
+async function bcAsk(m){const f=await bcFrame(),n=++bcn;return new Promise((ok,no)=>{bcq.set(n,{ok,no});setTimeout(()=>{if(bcq.delete(n))no(new Error('net'))},25000);f.contentWindow.postMessage({...m,n,pw:LS.get('alam_pw')||''},BCH)})}
+let BC={etag:'',m:{}};try{BC=JSON.parse(LS.get('alam_bc'))||BC}catch(e){}
+function setBc(p,c){if(p.added)p.codes=[];p.barcode=c||'';p.codes=c?[c]:[];p.added=!!c}
+function applyBc(){for(const p of P){const c=(BC.m[p.id]||{}).c;if(c?(!p.codes.length||p.added):p.added)setBc(p,c)}}
+async function syncBc(){try{const j=await bcAsk({op:'list',etag:BC.etag});if(j.same)return;const m={};for(const k in j.doc)if(/^\d+$/.test(k))m[k]=j.doc[k];BC={etag:j.etag,m};LS.set('alam_bc',JSON.stringify(BC));applyBc();if(last&&!bcBusy())redraw()}catch(e){}}
+const bcBusy=()=>bcFor!==null||[...document.querySelectorAll('.bc input')].some(i=>i.value||i===document.activeElement);
+const bcForm=(p,v)=>`<div class="bc"><form data-bc="${p.id}"><input inputmode="numeric" autocomplete="off" enterkeyhint="done" placeholder="ما إله باركود — أضفه هون" aria-label="باركود ${esc(p.name)}" value="${esc(v||'')}"><button type="button" class="sc" aria-label="امسح الباركود بالكاميرا"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round"><path d="M3 7V4h3M21 7V4h-3M3 17v3h3M21 17v3h-3M7 8v8M10 8v8M13 8v8M17 8v8"/></svg></button><button>حفظ</button></form><div class="bcm"></div></div>`;
+const bcCard=id=>document.querySelector(`.card[data-id="${id}"]`);
+function bcMsg(id,t,g){const m=bcCard(id)&&bcCard(id).querySelector('.bcm');if(m){m.textContent=t;m.classList.toggle('g',!!g)}}
+function bcFill(id,code){const c=bcCard(id);if(!c)return;c.querySelector('.bc input').value=code;c.scrollIntoView({block:'center'});bcMsg(id,'انقرأ الباركود، اكبس «حفظ»',1)}
+async function bcSave(id){const p=P.find(x=>x.id===id),c=bcCard(id);if(!p||!c)return;const i=c.querySelector('.bc input'),b=c.querySelector('.bc form button:last-child');
+ const code=norm(i.value).toUpperCase().replace(/\s/g,'');
+ if(!code&&!p.added)return bcMsg(id,'اكتب الباركود أو امسحه بالكاميرا');
+ if(code&&!/^[0-9A-Z.\-\/]{4,40}$/.test(code))return bcMsg(id,'الباركود مش صحيح، تأكد من الأرقام');
+ const o=code&&P.find(x=>x.id!==id&&x.codes.some(y=>y.toUpperCase()===code));if(o)return bcMsg(id,'هاد الباركود مسجّل لمنتج ثاني: '+o.name);
+ b.disabled=true;b.textContent='لحظة…';bcMsg(id,'');
+ const v={c:code,n:p.name,t:Date.now()};
+ try{await bcAsk({op:'save',id:String(id),v});BC.m[id]=v;LS.set('alam_bc',JSON.stringify(BC));const q=P.find(x=>x.id===id)||p;setBc(q,code);if(p!==q)setBc(p,code);const k=bcCard(id);if(k){k.outerHTML=card(q);const n=bcCard(id);if(code)n.querySelector('.info').insertAdjacentHTML('beforeend','<div class="bcm g">✓ انحفظ الباركود</div>')}}
+ catch(e){b.disabled=false;b.textContent='حفظ';bcMsg(id,'ما انحفظ، تأكد من الإنترنت واكبس «حفظ» مرة ثانية')}}
+document.addEventListener('submit',e=>{const f=e.target.closest('[data-bc]');if(f){e.preventDefault();bcSave(+f.dataset.bc)}});
+document.addEventListener('click',e=>{const s=e.target.closest('.bc .sc');if(s){const id=+s.closest('.card').dataset.id;if(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia)openScan(id);else bcMsg(id,'الكاميرا مش متاحة، اكتب الأرقام');return}
+ const d=e.target.closest('[data-bcedit]');if(d){const c=d.closest('.card'),p=P.find(x=>x.id===+c.dataset.id);if(!c.querySelector('.bc'))c.querySelector('.info').insertAdjacentHTML('beforeend',bcForm(p,p.barcode))}});
 let last=null;
 function card(p){
  const vars=p.vs.length?'<div class="vars">'+p.vs.map(v=>`<div class="vr"><span>${esc(v.label||'خيار')}${v.barcode?` <span class="tag">${esc(v.barcode)}</span>`:''}</span><span>جملة <b>${money(v.w)}</b> · مفرق ${money(v.r)}</span></div>`).join('')+'</div>':'';
  const im=`<img src="t/${p.id}.webp" data-i="${p.id}" alt="" width="84" height="84" loading="lazy" decoding="async" onerror="noImg(this)">`;
- return `<div class="card">${im}<div class="info"><div class="nm">${esc(p.name)}</div>
- <div class="meta">${esc(p.cat)}${p.barcode?' · باركود '+esc(p.barcode):''}${p.stock!=null?' · المخزون '+p.stock:''}</div>
- <div class="wp"><b>${money(p.w)}</b><span>جملة${p.unit?' / '+esc(p.unit)+(p.per>1?' ('+p.per+' قطعة)':''):''}</span><span>· مفرق ${money(p.r)}</span></div>${vars}</div></div>`}
+ return `<div class="card" data-id="${p.id}">${im}<div class="info"><div class="nm">${esc(p.name)}</div>
+ <div class="meta">${esc(p.cat)}${p.barcode?' · باركود '+esc(p.barcode):''}${p.added?' <button class="lk" data-bcedit>تعديل</button>':''}${p.stock!=null?' · المخزون '+p.stock:''}</div>
+ <div class="wp"><b>${money(p.w)}</b><span>جملة${p.unit?' / '+esc(p.unit)+(p.per>1?' ('+p.per+' قطعة)':''):''}</span><span>· مفرق ${money(p.r)}</span></div>${vars}${p.codes.length?'':bcForm(p)}</div></div>`}
 // ---- tap a photo to enlarge it ----
 let BIG=null;const getBig=()=>BIG||(BIG=fetch('big.json').then(r=>r.json()).catch(()=>{BIG=null;return null}));
 window.addEventListener('load',()=>setTimeout(getBig,800));
+window.addEventListener('load',()=>setTimeout(()=>{if(LS.get('alam_pw'))syncBc()},1500));
 let zId=null;
 async function openZoom(el){const id=el.dataset.i,z=$('#zoom'),im=z.querySelector('img');zId=id;
  im.src=el.currentSrc||el.src;z.querySelector('div').textContent=(P.find(p=>p.id==id)||{}).name||'';z.classList.add('on');document.body.style.overflow='hidden';history.pushState({zoom:1},'');
@@ -182,23 +223,24 @@ function getDet(){if(det)return Promise.resolve(det);if(detP)return detP;detP=(a
 window.addEventListener('load',()=>setTimeout(()=>getDet().catch(()=>{}),1500));
 const scv=document.createElement('canvas'),scx=scv.getContext('2d',{willReadFrequently:true});
 function beep(){try{const a=beep.c||(beep.c=new (window.AudioContext||window.webkitAudioContext)());const o=a.createOscillator(),g=a.createGain();o.frequency.value=1800;g.gain.value=.15;o.connect(g);g.connect(a.destination);o.start();o.stop(a.currentTime+.09)}catch(e){}if(navigator.vibrate)navigator.vibrate(60)}
-async function openScan(){
+async function openScan(forId){
+ bcFor=typeof forId==='number'?forId:null;$('#sph').hidden=bcFor!==null;
  $('#scan').style.display='block';$('#swin').classList.remove('ok');$('#shint').textContent='خلّي الخطوط داخل المربع، على بُعد شبر تقريباً';
  try{beep.c=beep.c||new (window.AudioContext||window.webkitAudioContext)();beep.c.resume&&beep.c.resume()}catch(e){}
  try{
   sStream=await navigator.mediaDevices.getUserMedia({audio:false,video:{facingMode:{ideal:'environment'},width:{ideal:1920},height:{ideal:1080},frameRate:{ideal:30}}});
- }catch(e){closeScan();return msg('<div class="note">ما قدرت أفتح الكاميرا. اسمح للمتصفح يستخدم الكاميرا (الإعدادات ← Safari ← الكاميرا ← سماح)، أو استعمل «صوّر الباركود» بالصورة.</div><button class="again" onclick="pickPhoto()">📷 صوّر الباركود بالصورة</button>')}
+ }catch(e){const f=bcFor;closeScan();if(f!==null)return bcMsg(f,'ما قدرت أفتح الكاميرا، اسمحلها أو اكتب الأرقام');return msg('<div class="note">ما قدرت أفتح الكاميرا. اسمح للمتصفح يستخدم الكاميرا (الإعدادات ← Safari ← الكاميرا ← سماح)، أو استعمل «صوّر الباركود» بالصورة.</div><button class="again" onclick="pickPhoto()">📷 صوّر الباركود بالصورة</button>')}
  const v=$('#sv');v.srcObject=sStream;try{await v.play()}catch(e){}
  const tr=sStream.getVideoTracks()[0];const caps=tr.getCapabilities?tr.getCapabilities():{};
  try{if(caps.focusMode&&caps.focusMode.includes('continuous'))await tr.applyConstraints({advanced:[{focusMode:'continuous'}]})}catch(e){}
  sZooms=[];if(caps.zoom){const mx=caps.zoom.max,mn=caps.zoom.min||1;sZooms=[1,1.5,2,3].filter(z=>z>=mn&&z<=mx);if(sZooms.length<2)sZooms=[]}
  $('#sz').hidden=!sZooms.length;if(sZooms.length){sZi=sZooms.indexOf(1.5);if(sZi<0)sZi=0;setZoom()}
  sTorch=false;$('#st2').hidden=!caps.torch;$('#st2').classList.remove('on');
- sOn=true;sN=0;try{await getDet()}catch(e){closeScan();return msg('<div class="note">ما تحمّلت أداة قراءة الباركود. تأكد من الإنترنت وجرّب مرة ثانية.</div>')}
+ sOn=true;sN=0;try{await getDet()}catch(e){const f=bcFor;closeScan();if(f!==null)return bcMsg(f,'ما تحمّلت أداة قراءة الباركود، اكتب الأرقام');return msg('<div class="note">ما تحمّلت أداة قراءة الباركود. تأكد من الإنترنت وجرّب مرة ثانية.</div>')}
  tick();
 }
 async function setZoom(){try{await sStream.getVideoTracks()[0].applyConstraints({advanced:[{zoom:sZooms[sZi]}]});$('#sz').textContent=sZooms[sZi]+'x'}catch(e){}}
-function closeScan(){sOn=false;if(sStream){sStream.getTracks().forEach(t=>t.stop());sStream=null}$('#sv').srcObject=null;$('#scan').style.display='none'}
+function closeScan(){sOn=false;bcFor=null;if(sStream){sStream.getTracks().forEach(t=>t.stop());sStream=null}$('#sv').srcObject=null;$('#scan').style.display='none'}
 function roi(v){const ew=v.clientWidth,eh=v.clientHeight,vw=v.videoWidth,vh=v.videoHeight,k=Math.max(ew/vw,eh/vh),ox=(ew-vw*k)/2,oy=(eh-vh*k)/2;
  const r=$('#swin').getBoundingClientRect(),b=v.getBoundingClientRect();const pad=r.height*.35;
  let x=(r.left-b.left-ox)/k,y=(r.top-b.top-pad-oy)/k,w=r.width/k,h=(r.height+2*pad)/k;
@@ -214,7 +256,8 @@ async function tick(){
  if(sOn)(v.requestVideoFrameCallback?v.requestVideoFrameCallback(()=>tick()):requestAnimationFrame(tick));
 }
 function gotCode(code){
- beep();$('#swin').classList.add('ok');setTimeout(closeScan,120);
+ beep();$('#swin').classList.add('ok');const f=bcFor;sOn=false;setTimeout(closeScan,120);
+ if(f!==null)return bcFill(f,code);
  $('#q').value=code;const ex=P.filter(p=>p.codes.includes(String(code)));
  const again='<button class="again" onclick="openScan()">▦ امسح باركود ثاني</button>';
  if(ex.length){render(ex);$('#out').insertAdjacentHTML('afterbegin',again);return}
