@@ -150,8 +150,9 @@ let BC={etag:'',m:{}};try{BC=JSON.parse(LS.get('alam_bc'))||BC}catch(e){}
 // A key is a product ("370") or one of its options ("370|تصميم 1").
 const vKey=(p,i)=>{const l=p.vs[i].label||'خيار',n=p.vs.slice(0,i).filter(v=>(v.label||'خيار')===l).length;return p.id+'|'+l+(n?'|'+(n+1):'')};
 function bcT(k){k=String(k);const p=P.find(x=>x.id===parseInt(k));if(!p)return null;if(/^\d+$/.test(k))return {p,o:p};const i=p.vs.findIndex((_,i)=>vKey(p,i)===k);return i<0?null:{p,o:p.vs[i],i}}
-function setBc(t,c){t.o.barcode=c||'';t.o.added=!!c;t.p.codes=[t.p.barcode,...t.p.vs.map(v=>v.barcode)].filter(Boolean).map(String)}
-function applyBc(){for(const p of P){for(const [k,o] of [[p.id,p],...p.vs.map((v,i)=>[vKey(p,i),v])]){const c=(BC.m[k]||{}).c;if(c?(!o.barcode||o.added):o.added)setBc({p,o},c)}}}
+// orig = the barcode in the refreshed list; a saved change counts only while the site still has the barcode it replaced.
+function setBc(t,c){t.o.barcode=c||'';t.p.codes=[t.p.barcode,...t.p.vs.map(v=>v.barcode)].filter(Boolean).map(String)}
+function applyBc(){for(const p of P){for(const [k,o] of [[p.id,p],...p.vs.map((v,i)=>[vKey(p,i),v])]){if(o.orig===undefined)o.orig=o.barcode?String(o.barcode):'';const m=BC.m[k],c=m&&(m.old||'')===o.orig?m.c||'':o.orig;if(c!==String(o.barcode||''))setBc({p,o},c)}}}
 async function syncBc(){try{const j=await bcAsk({op:'list',etag:BC.etag});if(j.same)return;const m={};for(const k in j.doc)if(/^\d+(\||$)/.test(k))m[k]=j.doc[k];BC={etag:j.etag,m};LS.set('alam_bc',JSON.stringify(BC));applyBc();if(last&&!bcBusy())redraw()}catch(e){}}
 const bcBusy=()=>bcFor!==null||!!document.querySelector('.bc.vf')||[...document.querySelectorAll('.bc input')].some(i=>i.value||i===document.activeElement);
 const bcForm=(k,val,name,ph)=>`<div class="bc${String(k).includes('|')?' vf':''}" data-k="${esc(k)}"><form><input inputmode="numeric" autocomplete="off" enterkeyhint="done" placeholder="${esc(ph||'أضف الباركود')}" aria-label="باركود ${esc(name)}" value="${esc(val||'')}"><button type="button" class="sc" aria-label="امسح الباركود بالكاميرا"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round"><path d="M3 7V4h3M21 7V4h-3M3 17v3h3M21 17v3h-3M7 8v8M10 8v8M13 8v8M17 8v8"/></svg></button><button>حفظ</button></form><div class="bcm"></div></div>`;
@@ -166,29 +167,32 @@ function bcOpen(k){const t=bcT(k);if(!t)return null;if(bcBox(k))return bcBox(k);
  return bcBox(k)}
 async function bcSave(k){const t=bcT(k),x=bcBox(k);if(!t||!x)return;const i=x.querySelector('input'),b=x.querySelector('form button:last-child');
  const code=norm(i.value).toUpperCase().replace(/\s/g,'');
- if(!code&&!t.o.added)return bcMsg(k,'اكتب الباركود أو امسحه بالكاميرا');
+ if(!code&&!t.o.barcode)return bcMsg(k,'اكتب الباركود أو امسحه بالكاميرا');
+ if(!code&&!x.dataset.del){x.dataset.del=1;return bcMsg(k,'الخانة فاضية. لحذف الباركود اكبس «حفظ» مرة ثانية')}
  if(code&&!/^[0-9A-Z.\-\/]{4,40}$/.test(code))return bcMsg(k,'الباركود مش صحيح، تأكد من الأرقام');
  if(code){const same=c=>c&&String(c).toUpperCase()===code,o=P.find(p=>p!==t.p&&p.id!==t.p.id&&p.codes.some(same));if(o)return bcMsg(k,'هاد الباركود مسجّل لمنتج ثاني: '+o.name);
-  if(t.o!==t.p&&same(t.p.barcode))return bcMsg(k,'هاد نفس باركود المنتج نفسه، ما بدها إضافة');
+  if(String(t.o.barcode||'').toUpperCase()===code)return bcMsg(k,'هاد هو الباركود المحفوظ أصلاً');
   const v=t.p.vs.find(v=>v!==t.o&&same(v.barcode));if(v)return bcMsg(k,'هاد الباركود مسجّل لخيار ثاني: '+v.label)}
  b.disabled=true;b.textContent='لحظة…';bcMsg(k,'');
- const v={c:code,n:t.p.name,t:Date.now()};if(t.o!==t.p)v.o=t.o.label||'خيار';
- try{await bcAsk({op:'save',id:String(k),v});BC.m[k]=v;LS.set('alam_bc',JSON.stringify(BC));const q=bcT(k)||t;setBc(q,code);if(q.o!==t.o)setBc(t,code);
-  const c=bcCard(q.p.id);if(!c)return;c.outerHTML=card(q.p);if(!code)return;const ok='<div class="bcm g">✓ انحفظ الباركود</div>';
+ const rec=(o,c)=>({c,n:t.p.name,t:Date.now(),old:o.orig||'',...(o!==t.p?{o:o.label||'خيار'}:{})}),docs={[k]:rec(t.o,code)};
+ // The product's own barcode belongs to this option: move it, so the main one stays empty.
+ const mv=code&&t.o!==t.p&&String(t.p.barcode||'').toUpperCase()===code;if(mv)docs[t.p.id]=rec(t.p,'');
+ try{await bcAsk({op:'save',docs});Object.assign(BC.m,docs);LS.set('alam_bc',JSON.stringify(BC));const q=bcT(k)||t;for(const z of new Set([q,t])){setBc(z,code);if(mv)setBc({p:z.p,o:z.p},'')}
+  const c=bcCard(q.p.id);if(!c)return;c.outerHTML=card(q.p);if(!code)return;const ok=`<div class="bcm g">✓ انحفظ الباركود${mv?'، وانشال من المنتج الرئيسي':''}</div>`;
   if(q.o===q.p)return bcCard(q.p.id).querySelector('.info').insertAdjacentHTML('beforeend',ok);
   byK('.vr',k).insertAdjacentHTML('afterend',ok);
   const n=q.p.vs.findIndex((v,i)=>i>q.i&&!v.barcode);if(n>=0)bcOpen(vKey(q.p,n))}
  catch(e){b.disabled=false;b.textContent='حفظ';bcMsg(k,'ما انحفظ، تأكد من الإنترنت واكبس «حفظ» مرة ثانية')}}
 document.addEventListener('submit',e=>{const f=e.target.closest('.bc');if(f){e.preventDefault();bcSave(f.dataset.k)}});
 document.addEventListener('click',e=>{const s=e.target.closest('.bc .sc');if(s){const k=s.closest('.bc').dataset.k;if(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia)openScan(k);else bcMsg(k,'الكاميرا مش متاحة، اكتب الأرقام');return}
- const d=e.target.closest('[data-bcedit]');if(d){const v=d.closest('.vr'),k=v?v.dataset.k:d.closest('.card').dataset.id;if(v&&bcBox(k))return bcBox(k).remove();const b=bcOpen(k);if(b)b.querySelector('input').focus()}});
+ const d=e.target.closest('[data-bcedit]');if(d){const v=d.closest('.vr'),k=v?v.dataset.k:d.closest('.card').dataset.id;if(bcBox(k)&&(v||bcT(k).p.codes.length))return bcBox(k).remove();const b=bcOpen(k);if(b)b.querySelector('input').focus()}});
 let last=null;
 function card(p){
  const hit=norm($('#q').value).toUpperCase();
- const vars=p.vs.length?'<div class="vars">'+p.vs.map((v,i)=>`<div class="vr${hit&&v.barcode&&String(v.barcode).toUpperCase()===hit?' hit':''}" data-k="${esc(vKey(p,i))}"><span>${esc(v.label||'خيار')}${v.barcode?` <span class="tag">${esc(v.barcode)}</span>${v.added?' <button class="lk" data-bcedit>تعديل</button>':''}`:' <button class="vb" data-bcedit>＋ باركود</button>'}</span><span>جملة <b>${money(v.w)}</b> · مفرق ${money(v.r)}</span></div>`).join('')+'</div>':'';
+ const vars=p.vs.length?'<div class="vars">'+p.vs.map((v,i)=>`<div class="vr${hit&&v.barcode&&String(v.barcode).toUpperCase()===hit?' hit':''}" data-k="${esc(vKey(p,i))}"><span>${esc(v.label||'خيار')}${v.barcode?` <span class="tag">${esc(v.barcode)}</span>${' <button class="lk" data-bcedit>تعديل</button>'}`:' <button class="vb" data-bcedit>＋ باركود</button>'}</span><span>جملة <b>${money(v.w)}</b> · مفرق ${money(v.r)}</span></div>`).join('')+'</div>':'';
  const im=`<img src="t/${p.id}.webp" data-i="${p.id}" alt="" width="84" height="84" loading="lazy" decoding="async" onerror="noImg(this)">`;
  return `<div class="card" data-id="${p.id}">${im}<div class="info"><div class="nm">${esc(p.name)}</div>
- <div class="meta">${esc(p.cat)}${p.barcode?' · باركود '+esc(p.barcode):''}${p.added?' <button class="lk" data-bcedit>تعديل</button>':''}${p.stock!=null?' · المخزون '+p.stock:''}</div>
+ <div class="meta">${esc(p.cat)}${p.barcode?' · باركود '+esc(p.barcode):''}${p.barcode?' <button class="lk" data-bcedit>تعديل</button>':''}${p.stock!=null?' · المخزون '+p.stock:''}</div>
  <div class="wp"><b>${money(p.w)}</b><span>جملة${p.unit?' / '+esc(p.unit)+(p.per>1?' ('+p.per+' قطعة)':''):''}</span><span>· مفرق ${money(p.r)}</span></div>${vars}${p.codes.length?'':bcForm(p.id,'',p.name,p.vs.length?'باركود للمنتج كله':'')}</div></div>`}
 // ---- tap a photo to enlarge it ----
 let BIG=null;const getBig=()=>BIG||(BIG=fetch('big.json').then(r=>r.json()).catch(()=>{BIG=null;return null}));
