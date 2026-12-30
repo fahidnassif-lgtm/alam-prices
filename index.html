@@ -63,6 +63,9 @@ main{padding:12px;max-width:720px;margin:auto}
 .bc button.sc{width:44px;padding:0;background:#eef2ff;display:grid;place-items:center}
 .bc button.sc svg{width:22px;height:22px;stroke:var(--navy)}
 .bc button:disabled{opacity:.6}
+.vb{font:inherit;font-size:12px;font-weight:700;border:1px dashed #0a58ca;color:#0a58ca;background:none;border-radius:8px;padding:5px 9px;min-height:32px;margin-inline-start:4px}
+.vr.hit{background:#e8f7ee;border-radius:8px;outline:2px solid #9bd8b3}
+.bc.vf{margin:2px 0 10px;border-top:0;padding-top:0}
 .bcm{font-size:13px;color:#b42318;margin-top:5px}.bcm:empty{display:none}.bcm.g{color:var(--acc)}
 .lk{font:inherit;font-size:12px;border:0;background:none;color:#0a58ca;text-decoration:underline;padding:4px}
 .again{display:block;width:100%;font:inherit;font-size:16px;font-weight:700;border:0;border-radius:12px;padding:12px;background:var(--navy);color:#fff;margin-bottom:10px}
@@ -144,33 +147,49 @@ function bcFrame(){return bcF||(bcF=new Promise((ok,no)=>{const f=document.creat
  document.body.appendChild(f)}))}
 async function bcAsk(m){const f=await bcFrame(),n=++bcn;return new Promise((ok,no)=>{bcq.set(n,{ok,no});setTimeout(()=>{if(bcq.delete(n))no(new Error('net'))},25000);f.contentWindow.postMessage({...m,n,pw:LS.get('alam_pw')||''},BCH)})}
 let BC={etag:'',m:{}};try{BC=JSON.parse(LS.get('alam_bc'))||BC}catch(e){}
-function setBc(p,c){if(p.added)p.codes=[];p.barcode=c||'';p.codes=c?[c]:[];p.added=!!c}
-function applyBc(){for(const p of P){const c=(BC.m[p.id]||{}).c;if(c?(!p.codes.length||p.added):p.added)setBc(p,c)}}
-async function syncBc(){try{const j=await bcAsk({op:'list',etag:BC.etag});if(j.same)return;const m={};for(const k in j.doc)if(/^\d+$/.test(k))m[k]=j.doc[k];BC={etag:j.etag,m};LS.set('alam_bc',JSON.stringify(BC));applyBc();if(last&&!bcBusy())redraw()}catch(e){}}
-const bcBusy=()=>bcFor!==null||[...document.querySelectorAll('.bc input')].some(i=>i.value||i===document.activeElement);
-const bcForm=(p,v)=>`<div class="bc"><form data-bc="${p.id}"><input inputmode="numeric" autocomplete="off" enterkeyhint="done" placeholder="أضف الباركود" aria-label="باركود ${esc(p.name)}" value="${esc(v||'')}"><button type="button" class="sc" aria-label="امسح الباركود بالكاميرا"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round"><path d="M3 7V4h3M21 7V4h-3M3 17v3h3M21 17v3h-3M7 8v8M10 8v8M13 8v8M17 8v8"/></svg></button><button>حفظ</button></form><div class="bcm"></div></div>`;
+// A key is a product ("370") or one of its options ("370|تصميم 1").
+const vKey=(p,i)=>{const l=p.vs[i].label||'خيار',n=p.vs.slice(0,i).filter(v=>(v.label||'خيار')===l).length;return p.id+'|'+l+(n?'|'+(n+1):'')};
+function bcT(k){k=String(k);const p=P.find(x=>x.id===parseInt(k));if(!p)return null;if(/^\d+$/.test(k))return {p,o:p};const i=p.vs.findIndex((_,i)=>vKey(p,i)===k);return i<0?null:{p,o:p.vs[i],i}}
+function setBc(t,c){t.o.barcode=c||'';t.o.added=!!c;t.p.codes=[t.p.barcode,...t.p.vs.map(v=>v.barcode)].filter(Boolean).map(String)}
+function applyBc(){for(const p of P){for(const [k,o] of [[p.id,p],...p.vs.map((v,i)=>[vKey(p,i),v])]){const c=(BC.m[k]||{}).c;if(c?(!o.barcode||o.added):o.added)setBc({p,o},c)}}}
+async function syncBc(){try{const j=await bcAsk({op:'list',etag:BC.etag});if(j.same)return;const m={};for(const k in j.doc)if(/^\d+(\||$)/.test(k))m[k]=j.doc[k];BC={etag:j.etag,m};LS.set('alam_bc',JSON.stringify(BC));applyBc();if(last&&!bcBusy())redraw()}catch(e){}}
+const bcBusy=()=>bcFor!==null||!!document.querySelector('.bc.vf')||[...document.querySelectorAll('.bc input')].some(i=>i.value||i===document.activeElement);
+const bcForm=(k,val,name,ph)=>`<div class="bc${String(k).includes('|')?' vf':''}" data-k="${esc(k)}"><form><input inputmode="numeric" autocomplete="off" enterkeyhint="done" placeholder="${esc(ph||'أضف الباركود')}" aria-label="باركود ${esc(name)}" value="${esc(val||'')}"><button type="button" class="sc" aria-label="امسح الباركود بالكاميرا"><svg viewBox="0 0 24 24" fill="none" stroke-width="2" stroke-linecap="round"><path d="M3 7V4h3M21 7V4h-3M3 17v3h3M21 17v3h-3M7 8v8M10 8v8M13 8v8M17 8v8"/></svg></button><button>حفظ</button></form><div class="bcm"></div></div>`;
 const bcCard=id=>document.querySelector(`.card[data-id="${id}"]`);
-function bcMsg(id,t,g){const m=bcCard(id)&&bcCard(id).querySelector('.bcm');if(m){m.textContent=t;m.classList.toggle('g',!!g)}}
-function bcFill(id,code){const c=bcCard(id);if(!c)return;c.querySelector('.bc input').value=code;c.scrollIntoView({block:'center'});bcMsg(id,'انقرأ الباركود، اكبس «حفظ»',1)}
-async function bcSave(id){const p=P.find(x=>x.id===id),c=bcCard(id);if(!p||!c)return;const i=c.querySelector('.bc input'),b=c.querySelector('.bc form button:last-child');
+const byK=(sel,k)=>[...document.querySelectorAll(sel)].find(e=>e.dataset.k===String(k));
+const bcBox=k=>byK('.bc',k);
+function bcMsg(k,t,g){const b=bcBox(k),m=b&&b.querySelector('.bcm');if(m){m.textContent=t;m.classList.toggle('g',!!g)}}
+function bcFill(k,code){const b=bcBox(k);if(!b)return;b.querySelector('input').value=code;b.scrollIntoView({block:'center'});bcMsg(k,'انقرأ الباركود، اكبس «حفظ»',1)}
+function bcOpen(k){const t=bcT(k);if(!t)return null;if(bcBox(k))return bcBox(k);
+ if(t.o===t.p)bcCard(t.p.id).querySelector('.info').insertAdjacentHTML('beforeend',bcForm(k,t.p.barcode,t.p.name));
+ else{document.querySelectorAll('.bc.vf').forEach(e=>e.remove());byK('.vr',k).insertAdjacentHTML('afterend',bcForm(k,t.o.barcode,t.p.name+' '+t.o.label,'باركود '+(t.o.label||'الخيار')))}
+ return bcBox(k)}
+async function bcSave(k){const t=bcT(k),x=bcBox(k);if(!t||!x)return;const i=x.querySelector('input'),b=x.querySelector('form button:last-child');
  const code=norm(i.value).toUpperCase().replace(/\s/g,'');
- if(!code&&!p.added)return bcMsg(id,'اكتب الباركود أو امسحه بالكاميرا');
- if(code&&!/^[0-9A-Z.\-\/]{4,40}$/.test(code))return bcMsg(id,'الباركود مش صحيح، تأكد من الأرقام');
- const o=code&&P.find(x=>x.id!==id&&x.codes.some(y=>y.toUpperCase()===code));if(o)return bcMsg(id,'هاد الباركود مسجّل لمنتج ثاني: '+o.name);
- b.disabled=true;b.textContent='لحظة…';bcMsg(id,'');
- const v={c:code,n:p.name,t:Date.now()};
- try{await bcAsk({op:'save',id:String(id),v});BC.m[id]=v;LS.set('alam_bc',JSON.stringify(BC));const q=P.find(x=>x.id===id)||p;setBc(q,code);if(p!==q)setBc(p,code);const k=bcCard(id);if(k){k.outerHTML=card(q);const n=bcCard(id);if(code)n.querySelector('.info').insertAdjacentHTML('beforeend','<div class="bcm g">✓ انحفظ الباركود</div>')}}
- catch(e){b.disabled=false;b.textContent='حفظ';bcMsg(id,'ما انحفظ، تأكد من الإنترنت واكبس «حفظ» مرة ثانية')}}
-document.addEventListener('submit',e=>{const f=e.target.closest('[data-bc]');if(f){e.preventDefault();bcSave(+f.dataset.bc)}});
-document.addEventListener('click',e=>{const s=e.target.closest('.bc .sc');if(s){const id=+s.closest('.card').dataset.id;if(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia)openScan(id);else bcMsg(id,'الكاميرا مش متاحة، اكتب الأرقام');return}
- const d=e.target.closest('[data-bcedit]');if(d){const c=d.closest('.card'),p=P.find(x=>x.id===+c.dataset.id);if(!c.querySelector('.bc'))c.querySelector('.info').insertAdjacentHTML('beforeend',bcForm(p,p.barcode))}});
+ if(!code&&!t.o.added)return bcMsg(k,'اكتب الباركود أو امسحه بالكاميرا');
+ if(code&&!/^[0-9A-Z.\-\/]{4,40}$/.test(code))return bcMsg(k,'الباركود مش صحيح، تأكد من الأرقام');
+ if(code){const same=c=>c&&String(c).toUpperCase()===code,o=P.find(p=>p!==t.p&&p.id!==t.p.id&&p.codes.some(same));if(o)return bcMsg(k,'هاد الباركود مسجّل لمنتج ثاني: '+o.name);
+  if(t.o!==t.p&&same(t.p.barcode))return bcMsg(k,'هاد نفس باركود المنتج نفسه، ما بدها إضافة');
+  const v=t.p.vs.find(v=>v!==t.o&&same(v.barcode));if(v)return bcMsg(k,'هاد الباركود مسجّل لخيار ثاني: '+v.label)}
+ b.disabled=true;b.textContent='لحظة…';bcMsg(k,'');
+ const v={c:code,n:t.p.name,t:Date.now()};if(t.o!==t.p)v.o=t.o.label||'خيار';
+ try{await bcAsk({op:'save',id:String(k),v});BC.m[k]=v;LS.set('alam_bc',JSON.stringify(BC));const q=bcT(k)||t;setBc(q,code);if(q.o!==t.o)setBc(t,code);
+  const c=bcCard(q.p.id);if(!c)return;c.outerHTML=card(q.p);if(!code)return;const ok='<div class="bcm g">✓ انحفظ الباركود</div>';
+  if(q.o===q.p)return bcCard(q.p.id).querySelector('.info').insertAdjacentHTML('beforeend',ok);
+  byK('.vr',k).insertAdjacentHTML('afterend',ok);
+  const n=q.p.vs.findIndex((v,i)=>i>q.i&&!v.barcode);if(n>=0)bcOpen(vKey(q.p,n))}
+ catch(e){b.disabled=false;b.textContent='حفظ';bcMsg(k,'ما انحفظ، تأكد من الإنترنت واكبس «حفظ» مرة ثانية')}}
+document.addEventListener('submit',e=>{const f=e.target.closest('.bc');if(f){e.preventDefault();bcSave(f.dataset.k)}});
+document.addEventListener('click',e=>{const s=e.target.closest('.bc .sc');if(s){const k=s.closest('.bc').dataset.k;if(navigator.mediaDevices&&navigator.mediaDevices.getUserMedia)openScan(k);else bcMsg(k,'الكاميرا مش متاحة، اكتب الأرقام');return}
+ const d=e.target.closest('[data-bcedit]');if(d){const v=d.closest('.vr'),k=v?v.dataset.k:d.closest('.card').dataset.id;if(v&&bcBox(k))return bcBox(k).remove();const b=bcOpen(k);if(b)b.querySelector('input').focus()}});
 let last=null;
 function card(p){
- const vars=p.vs.length?'<div class="vars">'+p.vs.map(v=>`<div class="vr"><span>${esc(v.label||'خيار')}${v.barcode?` <span class="tag">${esc(v.barcode)}</span>`:''}</span><span>جملة <b>${money(v.w)}</b> · مفرق ${money(v.r)}</span></div>`).join('')+'</div>':'';
+ const hit=norm($('#q').value).toUpperCase();
+ const vars=p.vs.length?'<div class="vars">'+p.vs.map((v,i)=>`<div class="vr${hit&&v.barcode&&String(v.barcode).toUpperCase()===hit?' hit':''}" data-k="${esc(vKey(p,i))}"><span>${esc(v.label||'خيار')}${v.barcode?` <span class="tag">${esc(v.barcode)}</span>${v.added?' <button class="lk" data-bcedit>تعديل</button>':''}`:' <button class="vb" data-bcedit>＋ باركود</button>'}</span><span>جملة <b>${money(v.w)}</b> · مفرق ${money(v.r)}</span></div>`).join('')+'</div>':'';
  const im=`<img src="t/${p.id}.webp" data-i="${p.id}" alt="" width="84" height="84" loading="lazy" decoding="async" onerror="noImg(this)">`;
  return `<div class="card" data-id="${p.id}">${im}<div class="info"><div class="nm">${esc(p.name)}</div>
  <div class="meta">${esc(p.cat)}${p.barcode?' · باركود '+esc(p.barcode):''}${p.added?' <button class="lk" data-bcedit>تعديل</button>':''}${p.stock!=null?' · المخزون '+p.stock:''}</div>
- <div class="wp"><b>${money(p.w)}</b><span>جملة${p.unit?' / '+esc(p.unit)+(p.per>1?' ('+p.per+' قطعة)':''):''}</span><span>· مفرق ${money(p.r)}</span></div>${vars}${p.codes.length?'':bcForm(p)}</div></div>`}
+ <div class="wp"><b>${money(p.w)}</b><span>جملة${p.unit?' / '+esc(p.unit)+(p.per>1?' ('+p.per+' قطعة)':''):''}</span><span>· مفرق ${money(p.r)}</span></div>${vars}${p.codes.length?'':bcForm(p.id,'',p.name,p.vs.length?'باركود للمنتج كله':'')}</div></div>`}
 // ---- tap a photo to enlarge it ----
 let BIG=null;const getBig=()=>BIG||(BIG=fetch('big.json').then(r=>r.json()).catch(()=>{BIG=null;return null}));
 window.addEventListener('load',()=>setTimeout(getBig,800));
@@ -224,7 +243,7 @@ window.addEventListener('load',()=>setTimeout(()=>getDet().catch(()=>{}),1500));
 const scv=document.createElement('canvas'),scx=scv.getContext('2d',{willReadFrequently:true});
 function beep(){try{const a=beep.c||(beep.c=new (window.AudioContext||window.webkitAudioContext)());const o=a.createOscillator(),g=a.createGain();o.frequency.value=1800;g.gain.value=.15;o.connect(g);g.connect(a.destination);o.start();o.stop(a.currentTime+.09)}catch(e){}if(navigator.vibrate)navigator.vibrate(60)}
 async function openScan(forId){
- bcFor=typeof forId==='number'?forId:null;$('#sph').hidden=bcFor!==null;
+ bcFor=typeof forId==='string'?forId:null;$('#sph').hidden=bcFor!==null;
  $('#scan').style.display='block';$('#swin').classList.remove('ok');$('#shint').textContent='خلّي الخطوط داخل المربع، على بُعد شبر تقريباً';
  try{beep.c=beep.c||new (window.AudioContext||window.webkitAudioContext)();beep.c.resume&&beep.c.resume()}catch(e){}
  try{
